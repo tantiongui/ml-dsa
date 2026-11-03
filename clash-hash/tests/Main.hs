@@ -26,6 +26,7 @@ import Test.SamplePolyCBD3 qualified
 import Test.Reference.SHA3 qualified
 import Test.Reference.SHAKE256 qualified
 import Test.SampleInBall qualified
+import Test.RejBoundedPoly qualified
 import Test.Tasty
 import Test.Tasty.Hspec
 import Prelude
@@ -61,6 +62,7 @@ main = do
   refSha3Tests <- testSpec "Reference SHA3-256" Test.Reference.SHA3.spec
   refShake256Tests <- testSpec "Reference SHAKE-256" Test.Reference.SHAKE256.spec
   sampleInBallTests <- testSpec "SampleInBall" Test.SampleInBall.spec
+  rejBoundedPolyTests <- testSpec "RejBoundedPoly" Test.RejBoundedPoly.spec
 
   defaultMain $
     localOption (mkTimeout 60000000) $  -- 60 second timeout per test
@@ -95,5 +97,6 @@ main = do
         snO24L4Tests,
         snO24L6Tests,
         snO48L6Tests,
-        sampleInBallTests
+        sampleInBallTests,
+        rejBoundedPolyTests
       ]

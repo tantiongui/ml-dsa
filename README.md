@@ -13,6 +13,7 @@ Pure Haskell reference models and Clash HDL hardware implementations for NIST FI
   - Summary: Converts 4-bit nibbles to polynomial coefficients in range $[-\eta, \eta]$ with rejection sampling for ML-DSA-44, 65, and 87.
 - **RejBoundedPoly (Algorithm 31)**
   - Source: `clash-hash/src/Component/RejBoundedPoly.hs`
+  - Tests: `clash-hash/tests/Test/RejBoundedPoly.hs` (26 unit tests: deterministic baseline, cutoff security, and SHAKE-256 random stream tests for $\eta \in \{2, 4\}$)
   - Summary: Samples 256-degree polynomials with coefficients bounded in $[-\eta, \eta]$ ($\eta \in \{2, 4\}$) using rejection sampling from a 64-bit AXI4-Stream. Conforms to NIST FIPS 204 Appendix C loop bounds (cutoff at 481 bytes) with intermediate state zeroization.
 - **Hardware Metaprogramming & Generators**
   - Source: `clash-hash/src/TH.hs`
@@ -34,6 +35,9 @@ stack test
 
 # Run SampleInBall unit tests specifically (0.2s)
 stack test --test-arguments="-p SampleInBall"
+
+# Run RejBoundedPoly unit tests specifically (0.3s)
+stack test --test-arguments="-p RejBoundedPoly"
 ```
 
 ### 2. Verilog Synthesis

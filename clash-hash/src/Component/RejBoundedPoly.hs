@@ -87,11 +87,11 @@ rejBoundedPolyT state Input{..} = case state of
         mC1          = coeffFromHalfByte z1 currentEta
 
         (j1, poly1)  = case mC0 of
-          Just c0 | j < 256  -> (j + 1, replace (fromIntegral j) c0 poly)
+          Just c0 | j < 256  -> (j + 1, replace (fromIntegral j :: Index 256) c0 poly)
           _                  -> (j, poly)
 
         (j2, poly2)  = case mC1 of
-          Just c1 | j1 < 256 -> (j1 + 1, replace (fromIntegral j1) c1 poly1)
+          Just c1 | j1 < 256 -> (j1 + 1, replace (fromIntegral j1 :: Index 256) c1 poly1)
           _                  -> (j1, poly1)
 
         byteCount'   = byteCount + 1
