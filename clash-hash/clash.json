@@ -48,5 +48,6 @@
   "SN-O24-L6-X8": "Component.SampleNTT6.i272o24l6x8",
   "SampleInBall": "Component.SampleInBall.topEntity",
   "CoeffFromHalfByte": "Component.CoeffFromHalfByte.topEntity",
-  "RejBoundedPoly": "Component.RejBoundedPoly.topEntity"
+  "RejBoundedPoly": "Component.RejBoundedPoly.topEntity",
+  "ExpandS": "Component.ExpandS.topEntity"
 }
