@@ -17,7 +17,7 @@ Pure Haskell reference models and Clash HDL hardware implementations for NIST FI
   - Summary: Samples 256-degree polynomials with coefficients bounded in $[-\eta, \eta]$ ($\eta \in \{2, 4\}$) using rejection sampling from a 64-bit AXI4-Stream. Conforms to NIST FIPS 204 Appendix C loop bounds (cutoff at 481 bytes) with intermediate state zeroization.
 - **ExpandS (Algorithm 33)**
   - Source: `clash-hash/src/Component/ExpandS.hs`
-  - Summary: Expands a 64-byte seed $\rho'$ into parallel secret polynomial vectors $\mathbf{s}_1$ and $\mathbf{s}_2$ (2's complement `Signed 4` coefficients) by integrating SHAKE-256 absorption (`keccakF1600`) and `RejBoundedPoly`. Defaults to ML-DSA-44 ($\ell = 4, k = 4, \eta = 2$) at `topEntity`, with full output zeroization on cutoff errors.
+  - Summary: Expands a 64-byte seed $\rho'$ into secret polynomial vectors $\mathbf{s}_1$ and $\mathbf{s}_2$ (2's complement `Signed 4` coefficients) over a 64-bit AXI4-Stream interface (16 coefficients per beat with `TREADY` backpressure and `TLAST` on the final beat), integrating SHAKE-256 absorption (`keccakF1600`) and `RejBoundedPoly`. Defaults to ML-DSA-44 ($\ell = 4, k = 4, \eta = 2$) at `topEntity`, with state zeroization on cutoff errors.
 - **Hardware Metaprogramming & Generators**
   - Source: `clash-hash/src/TH.hs`
   - Summary: Template Haskell utilities for compile-time static circuit expansion in Clash (`mkRead2` for bit-slice multiplexers and `mkPopPair` for multi-stage FIFO buffer pattern matching in `SampleNTT6`).
@@ -92,4 +92,4 @@ Target period: 5.0 ns (200 MHz) with Nangate 45nm standard cell library.
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | `SampleInBall` | 11,607 | 14,694.372 | 1.24 | 3.72 | 0.000 / 0.000 |
 | `RejBoundedPoly` | 15,218 | 20,854.134 | 1.37 | 3.59 | 0.000 / 0.000 |
-| `ExpandS` | 123,100 | 176,466.794 | 1.59 | 3.38 | 0.000 / 0.000 |
+| `ExpandS` | 41,429 | 59,203.088 | 1.40 | 3.57 | 0.000 / 0.000 |

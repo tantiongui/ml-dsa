@@ -1,3 +1,4 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
@@ -19,13 +20,14 @@ module Component.ExpandS
     State (..),
     absorb66,
     byteSwap64,
+    packCoeffs16,
     expandST,
     expandS,
     topEntity,
   )
 where
 
-import AXI4Stream (AXI4Stream (..), idleAXI4Stream)
+import AXI4Stream (AXI4Stream (..), AXI4Stream64, idleAXI4Stream, validBeat)
 import Clash.Prelude
 import Component.RejBoundedPoly qualified as RBP
 import Permutation qualified
@@ -42,18 +44,18 @@ keccakRound = Permutation.keccakF1600
 
 -- | Input signals for ExpandS hardware module
 data Input = Input
-  { start :: Bool
-  , eta   :: Unsigned 3
-  , rho   :: BitVector 512
+  { start    :: Bool
+  , eta      :: Unsigned 3
+  , rho      :: BitVector 512
+  , outReady :: Bool
   } deriving (Generic, NFDataX, Show, Eq)
 
--- | Output signals for ExpandS hardware module (parallel 2's complement vectors)
-data Output (l :: Nat) (k :: Nat) = Output
-  { busy  :: Bool
-  , done  :: Bool
-  , err   :: Bool
-  , s1Out :: Vec l (Vec 256 (Signed 4))
-  , s2Out :: Vec k (Vec 256 (Signed 4))
+-- | Output signals for ExpandS hardware module (64-bit AXI4-Stream of 2's complement coefficients)
+data Output = Output
+  { busy      :: Bool
+  , done      :: Bool
+  , err       :: Bool
+  , streamOut :: AXI4Stream64
   } deriving (Generic, NFDataX, Show, Eq)
 
 -- | Sub-phase tracking Keccak permutation and squeezing
@@ -67,8 +69,9 @@ data Phase
 -- Tracks:
 --   1. Idle: Waiting for start signal
 --   2. Active: Iterating polynomial index 0..(l+k-1), running SHAKE256 and RejBoundedPoly
---   3. Done: Sampling completed, holding parallel secret vectors s1 and s2
---   4. Error: Loop bound exceeded (cutoff >= 481 bytes), intermediate state destroyed
+--   3. EmitPoly: Streaming 16 beats of 16x4-bit coefficients over AXI4-Stream
+--   4. Done: All secret polynomials streamed
+--   5. Error: Loop bound exceeded (cutoff >= 481 bytes), intermediate state destroyed
 data State (l :: Nat) (k :: Nat)
   = Idle
   | Active
@@ -76,11 +79,17 @@ data State (l :: Nat) (k :: Nat)
       , polyIdx  :: Index (l + k)
       , kState   :: BitVector 1600
       , subState :: RBP.State
-      , polys    :: Vec (l + k) (Vec 256 (Signed 4))
       , curEta   :: Unsigned 3
       , curRho   :: BitVector 512
       }
-  | Done (Vec (l + k) (Vec 256 (Signed 4)))
+  | EmitPoly
+      { emitIdx  :: Index 16
+      , emitPoly :: Vec 256 (Signed 4)
+      , polyIdx  :: Index (l + k)
+      , curEta   :: Unsigned 3
+      , curRho   :: BitVector 512
+      }
+  | Done
   | Error
   deriving (Generic, NFDataX, Show, Eq)
 
@@ -104,47 +113,48 @@ absorb66 r nonce = pad66Bytes (placeMsg r (pack nonce))
 byteSwap64 :: BitVector 64 -> BitVector 64
 byteSwap64 w = pack (reverse (unpack w :: Vec 8 (Unsigned 8)))
 
+-- | Pack 16 4-bit coefficients into a 64-bit beat (coeff 0 in LSB [3:0]).
+packCoeffs16 :: Vec 16 (Signed 4) -> BitVector 64
+packCoeffs16 coeffs = pack (reverse coeffs)
+
 isFetchBeat :: RBP.State -> Bool
 isFetchBeat (RBP.FetchBeat {}) = True
 isFetchBeat _                  = False
 
-zeroPoly :: Vec 256 (Signed 4)
-zeroPoly = repeat 0
-
 -- | Mealy transition function for ExpandS (Algorithm 33).
--- Generates secret polynomial vectors s1 and s2 using RejBoundedPoly.
+-- Samples secret polynomial vectors s1 and s2 and streams 64-bit beats.
 expandST
   :: forall l k
    . (KnownNat l, KnownNat k, 1 <= l, 1 <= k)
   => State l k
   -> Input
-  -> (State l k, Output l k)
+  -> (State l k, Output)
 expandST state Input{..} = case state of
   Idle ->
     if start then
-      (Active AbsorbNonce 0 0 RBP.Idle (repeat zeroPoly) eta rho, Output True False False (repeat zeroPoly) (repeat zeroPoly))
+      (Active AbsorbNonce 0 0 RBP.Idle eta rho, Output True False False idleAXI4Stream)
     else
-      (Idle, Output False False False (repeat zeroPoly) (repeat zeroPoly))
+      (Idle, Output False False False idleAXI4Stream)
 
   Active{..} -> case phase of
     AbsorbNonce ->
-      let kState'       = absorb66 curRho (fromIntegral polyIdx)
+      let kState'        = absorb66 curRho (fromIntegral polyIdx)
           (subState', _) = RBP.rejBoundedPolyT RBP.Idle (RBP.Input True curEta idleAXI4Stream)
-       in ( Active (Permute 0) polyIdx kState' subState' polys curEta curRho
-          , Output True False False (repeat zeroPoly) (repeat zeroPoly)
+       in ( Active (Permute 0) polyIdx kState' subState' curEta curRho
+          , Output True False False idleAXI4Stream
           )
 
     Permute roundIdx ->
       let kState' = keccakRound roundIdx kState
           phase'  = if roundIdx == maxBound then Squeeze 0 False else Permute (roundIdx + 1)
-       in ( Active phase' polyIdx kState' subState polys curEta curRho
-          , Output True False False (repeat zeroPoly) (repeat zeroPoly)
+       in ( Active phase' polyIdx kState' subState curEta curRho
+          , Output True False False idleAXI4Stream
           )
 
     Squeeze wordIdx blockDone ->
       if isFetchBeat subState && blockDone then
-        ( Active (Permute 0) polyIdx kState subState polys curEta curRho
-        , Output True False False (repeat zeroPoly) (repeat zeroPoly)
+        ( Active (Permute 0) polyIdx kState subState curEta curRho
+        , Output True False False idleAXI4Stream
         )
       else
         let fetchNow               = isFetchBeat subState
@@ -156,41 +166,49 @@ expandST state Input{..} = case state of
                 then if wordIdx == maxBound then (0, True) else (wordIdx + 1, False)
                 else (wordIdx, blockDone)
          in if RBP.err subOut then
-              (Error, Output False True True (repeat zeroPoly) (repeat zeroPoly))
+              (Error, Output False True True idleAXI4Stream)
             else if RBP.done subOut then
-              let polys' = replace polyIdx (RBP.polyOut subOut) polys
-               in if polyIdx == maxBound then
-                    let (s1, s2) = splitAtI polys'
-                     in (Done polys', Output False True False s1 s2)
-                  else
-                    ( Active AbsorbNonce (polyIdx + 1) 0 RBP.Idle polys' curEta curRho
-                    , Output True False False (repeat zeroPoly) (repeat zeroPoly)
-                    )
+              ( EmitPoly 0 (RBP.polyOut subOut) polyIdx curEta curRho
+              , Output True False False idleAXI4Stream
+              )
             else
-              ( Active (Squeeze wordIdx' blockDone') polyIdx kState subState' polys curEta curRho
-              , Output True False False (repeat zeroPoly) (repeat zeroPoly)
+              ( Active (Squeeze wordIdx' blockDone') polyIdx kState subState' curEta curRho
+              , Output True False False idleAXI4Stream
               )
 
-  Done polys ->
+  EmitPoly{..} ->
+    let chunks     = unconcat d16 emitPoly :: Vec 16 (Vec 16 (Signed 4))
+        beat       = packCoeffs16 (chunks !! emitIdx)
+        isLastBeat = emitIdx == maxBound && polyIdx == maxBound
+        outStream  = validBeat beat isLastBeat
+        nextState
+          | outReady && emitIdx == maxBound =
+              if polyIdx == maxBound
+                then Done
+                else Active AbsorbNonce (polyIdx + 1) 0 RBP.Idle curEta curRho
+          | outReady  = EmitPoly (emitIdx + 1) emitPoly polyIdx curEta curRho
+          | otherwise = EmitPoly emitIdx emitPoly polyIdx curEta curRho
+     in (nextState, Output True False False outStream)
+
+  Done ->
     if start then
-      (Active AbsorbNonce 0 0 RBP.Idle (repeat zeroPoly) eta rho, Output True False False (repeat zeroPoly) (repeat zeroPoly))
+      (Active AbsorbNonce 0 0 RBP.Idle eta rho, Output True False False idleAXI4Stream)
     else
-      let (s1, s2) = splitAtI polys
-       in (Done polys, Output False True False s1 s2)
+      (Done, Output False True False idleAXI4Stream)
 
   Error ->
     if start then
-      (Active AbsorbNonce 0 0 RBP.Idle (repeat zeroPoly) eta rho, Output True False False (repeat zeroPoly) (repeat zeroPoly))
+      (Active AbsorbNonce 0 0 RBP.Idle eta rho, Output True False False idleAXI4Stream)
     else
-      (Error, Output False True True (repeat zeroPoly) (repeat zeroPoly))
+      (Error, Output False True True idleAXI4Stream)
 
 -- | Sequential ExpandS circuit with initial state Idle
 expandS
   :: forall dom l k
    . (HiddenClockResetEnable dom, KnownNat l, KnownNat k, 1 <= l, 1 <= k)
   => Signal dom Input
-  -> Signal dom (Output l k)
-expandS = mealy expandST Idle
+  -> Signal dom Output
+expandS = mealy (expandST @l @k) (Idle @l @k)
 
 {-# ANN
   topEntity
@@ -204,7 +222,8 @@ expandS = mealy expandST Idle
               ""
               [ PortName "START",
                 PortName "ETA",
-                PortName "RHO"
+                PortName "RHO",
+                PortName "STREAM_OUT_TREADY"
               ]
           ],
         t_output =
@@ -213,8 +232,12 @@ expandS = mealy expandST Idle
             [ PortName "BUSY",
               PortName "DONE",
               PortName "ERR",
-              PortName "S1_OUT",
-              PortName "S2_OUT"
+              PortProduct
+                "STREAM_OUT"
+                [ PortName "TDATA",
+                  PortName "TVALID",
+                  PortName "TLAST"
+                ]
             ]
       }
   )
@@ -226,5 +249,5 @@ topEntity
   -> Reset System
   -> Enable System
   -> Signal System Input
-  -> Signal System (Output 4 4)
-topEntity = exposeClockResetEnable expandS
+  -> Signal System Output
+topEntity = exposeClockResetEnable (expandS @System @4 @4)
