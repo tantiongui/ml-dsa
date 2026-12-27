@@ -1,0 +1,17 @@
+.stack-work/
+dist-newstyle/
+build/
+verilog/
+systemverilog/
+vhdl/
+.venv/
+__pycache__/
+*.hi
+*.o
+*.dyn_hi
+*.dyn_o
+*.pyc
+*.log
+*.vcd
+*.fst
+.DS_Store

@@ -1,0 +1,5 @@
+{
+  "NTT": "Component.NTT.topEntity",
+  "NTTAxis": "Component.NTTAxis.topEntity",
+  "Butterfly": "Component.Butterfly.topEntity"
+}
