@@ -18,6 +18,13 @@ Pure Haskell reference models and Clash HDL hardware implementations for NIST FI
 - **ExpandS (Algorithm 33)**
   - Source: `clash-hash/src/Component/ExpandS.hs`
   - Summary: Expands a 64-byte seed $\rho'$ into secret polynomial vectors $\mathbf{s}_1$ and $\mathbf{s}_2$ (2's complement `Signed 4` coefficients) over a 64-bit AXI4-Stream interface (16 coefficients per beat with `TREADY` backpressure and `TLAST` on the final beat), integrating SHAKE-256 absorption (`keccakF1600`) and `RejBoundedPoly`. Defaults to ML-DSA-44 ($\ell = 4, k = 4, \eta = 2$) at `topEntity`, with state zeroization on cutoff errors.
+- **ExpandSToNTTAxis (AXI4-Stream Adapter)**
+  - Source: `clash-hash/src/Component/ExpandSToNTTAxis.hs`
+  - Tests: `clash-hash/tests/Test/ExpandSToNTTAxis.hs` (4 unit & integration tests: `Signed 4` → `mod q` mapping, 16→2×8 lane gearbox, per-polynomial `TLAST` under backpressure, and end-to-end `ExpandS` integration)
+  - Summary: Bridges `ExpandS` (64-bit, 16 × `Signed 4` per beat) to `NTTAxis` (256-bit, 8 × 32-bit `mod q` slots per beat, $q = 8380417$), performing 1:2 beat splitting with a 32-bit upper-half buffer and asserting `TLAST` on beat 31 of every 256-coefficient polynomial.
+- **NTT256 / NTT256Axis (Algorithm 41)**
+  - Source: `clash-ntt/src/Component/NTT.hs`, `clash-ntt/src/Component/NTTAxis.hs`
+  - Summary: Standalone 256-point forward NTT hardware accelerator (8-PE default, 11-stage pipelined butterfly, Montgomery multiplication, conflict-free banked RAM) with both parallel vector and configurable AXI4-Stream interfaces. See `clash-ntt/README.md` for build and benchmark instructions.
 - **Hardware Metaprogramming & Generators**
   - Source: `clash-hash/src/TH.hs`
   - Summary: Template Haskell utilities for compile-time static circuit expansion in Clash (`mkRead2` for bit-slice multiplexers and `mkPopPair` for multi-stage FIFO buffer pattern matching in `SampleNTT6`).
@@ -41,6 +48,9 @@ stack test --test-arguments="-p SampleInBall"
 
 # Run RejBoundedPoly unit tests specifically (0.3s)
 stack test --test-arguments="-p RejBoundedPoly"
+
+# Run ExpandSToNTTAxis adapter unit & integration tests
+stack test --test-arguments="-p ExpandSToNTTAxis"
 ```
 
 ### 2. Verilog Synthesis
@@ -54,6 +64,9 @@ python3 scripts/synth.py RejBoundedPoly
 
 # Synthesize ExpandS
 python3 scripts/synth.py ExpandS
+
+# Synthesize ExpandSToNTTAxis adapter
+python3 scripts/synth.py ExpandSToNTTAxis
 
 # Synthesize CoeffFromHalfByte
 python3 scripts/synth.py CoeffFromHalfByte
@@ -73,15 +86,6 @@ python3 scripts/bench.py RejBoundedPoly
 
 # Benchmark ExpandS
 python3 scripts/bench.py ExpandS
-```
-
-### 4. Loop Bound & Probability Analysis
-```bash
-# Theoretical recurrence analysis (FIPS 204 Appendix C)
-python3 scripts/sample_in_ball_bounds.py
-
-# Monte Carlo empirical simulation (1,000,000 trials)
-python3 scripts/sim_sample_in_ball.py
 ```
 
 ## Benchmark Results

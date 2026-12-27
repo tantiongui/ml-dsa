@@ -49,5 +49,6 @@
   "SampleInBall": "Component.SampleInBall.topEntity",
   "CoeffFromHalfByte": "Component.CoeffFromHalfByte.topEntity",
   "RejBoundedPoly": "Component.RejBoundedPoly.topEntity",
-  "ExpandS": "Component.ExpandS.topEntity"
+  "ExpandS": "Component.ExpandS.topEntity",
+  "ExpandSToNTTAxis": "Component.ExpandSToNTTAxis.topEntity"
 }
